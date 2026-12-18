@@ -9,6 +9,7 @@ from datahub.metadata.urns import DatasetUrn
 from datahub.sql_parsing.schema_resolver import SchemaResolver
 from datahub.sql_parsing.sqlglot_lineage import (
     _CLICKHOUSE_DICTIONARY_FUNCTIONS,
+    ColumnRef,
     sqlglot_lineage,
 )
 from datahub.testing.check_sql_parser_result import assert_sql_result
@@ -359,6 +360,26 @@ def test_identifier_dynamic_arg_skips_only_that_table() -> None:
     assert result.debug_info.table_error is None
     assert len(result.in_tables) == 1
     assert any("real_table" in urn for urn in result.in_tables)
+
+
+def test_snowflake_table_literal_resolves_like_identifier() -> None:
+    result = sqlglot_lineage(
+        "INSERT INTO my_db.my_schema.target_table "
+        "SELECT e.col_a FROM TABLE('my_db.my_schema.events') AS e",
+        schema_resolver=SchemaResolver(
+            platform="snowflake",
+            platform_instance=None,
+            env="PROD",
+        ),
+    )
+    events_urn = (
+        "urn:li:dataset:(urn:li:dataPlatform:snowflake,my_db.my_schema.events,PROD)"
+    )
+    assert result.in_tables == [events_urn]
+    assert result.column_lineage is not None
+    assert [cll.upstreams for cll in result.column_lineage] == [
+        [ColumnRef(table=events_urn, column="col_a")]
+    ]
 
 
 def test_snowflake_create_table_as_select_with_tag() -> None:

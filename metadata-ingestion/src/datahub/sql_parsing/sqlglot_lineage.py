@@ -2645,6 +2645,21 @@ def _simplify_select_into(statement: sqlglot.exp.Expression) -> sqlglot.exp.Expr
     return create
 
 
+def _simplify_table_literals(
+    statement: sqlglot.exp.Expression,
+) -> sqlglot.exp.Expression:
+    # In a FROM clause, Snowflake's TABLE('db.schema.tbl') is a synonym of
+    # IDENTIFIER('db.schema.tbl'), but sqlglot parses it (and TABLE(IDENTIFIER(...)))
+    # into a TableFromRows, which is not a table. Rewrite it to the IDENTIFIER form.
+    for table_call in list(statement.find_all(sqlglot.exp.TableFromRows)):
+        name = table_call.this
+        if isinstance(name, sqlglot.exp.Literal) and name.is_string:
+            name = sqlglot.exp.DynamicIdentifier(this=name)
+        if isinstance(name, sqlglot.exp.DynamicIdentifier):
+            table_call.replace(sqlglot.exp.Table(**{**table_call.args, "this": name}))
+    return statement
+
+
 def _sqlglot_lineage_inner(
     sql: sqlglot.exp.ExpOrStr,
     schema_resolver: SchemaResolverInterface,
@@ -2694,6 +2709,7 @@ def _sqlglot_lineage_inner(
     # )
 
     statement = _simplify_select_into(statement)
+    statement = _simplify_table_literals(statement)
 
     # Make sure the tables are resolved with the default db / schema.
     # This only works for Unionable statements. For other types of statements,
